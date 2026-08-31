@@ -34,6 +34,23 @@ The installer backs up `hyprland.lua` and `bindings.lua` once, copies the
 owned helper files, adds clearly marked configuration blocks, reloads
 Hyprland, and checks for configuration errors.
 
+## Remove
+
+First remove the Hyprland integration:
+
+```bash
+~/.config/omarchy/plugins/selmant.local-workspaces/uninstall-hyprland.sh
+```
+
+Then remove the bar plugin:
+
+```bash
+omarchy plugin remove selmant.local-workspaces
+```
+
+The installer’s one-time backups remain alongside your original Hyprland
+configuration as `*.bak.local-workspaces`.
+
 ## Shortcuts
 
 | Shortcut | Action |
