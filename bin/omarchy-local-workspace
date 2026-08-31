@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+action=${1:?usage: omarchy-local-workspace <focus|move|move-silent|next|previous> [1-10]}
+number=${2:-}
+
+monitor_id=$(hyprctl activeworkspace -j | jq -r '.monitorID')
+[[ "$monitor_id" =~ ^[0-9]+$ ]] || exit 2
+base=$((monitor_id * 10))
+
+if [[ "$action" == "next" || "$action" == "previous" ]]; then
+  current=$(hyprctl activeworkspace -j | jq -r '.id')
+  local_number=$((current - base))
+  if [[ "$action" == "next" ]]; then
+    number=$((local_number % 10 + 1))
+  else
+    number=$(((local_number + 8) % 10 + 1))
+  fi
+fi
+
+[[ "$number" =~ ^([1-9]|10)$ ]] || exit 2
+workspace=$((base + number))
+
+case "$action" in
+  focus|next|previous) hyprctl dispatch "hl.dsp.focus({ workspace = \"$workspace\" })" ;;
+  move) hyprctl dispatch "hl.dsp.window.move({ workspace = \"$workspace\" })" ;;
+  move-silent) hyprctl dispatch "hl.dsp.window.move({ workspace = \"$workspace\", follow = false })" ;;
+  *) exit 2 ;;
+esac
