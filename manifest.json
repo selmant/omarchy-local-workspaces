@@ -4,7 +4,7 @@
   "name": "Local Workspaces",
   "version": "1.0.0",
   "author": "selmant",
-  "description": "Niri-style compact, per-monitor workspaces for Hyprland.",
+  "description": "I made a small Omarchy plugin that gives every monitor its own compact workspace set.\n\n• Local workspace shortcuts: Super+1 through Super+0\n• Per-monitor ranges: 1–10, 11–20, 21–30, etc.\n• Workspace indicators show occupied workspaces plus one next empty slot\n• Empty gaps compact automatically\n• Closing the last window focuses the replacement/nearest workspace\n• New monitors get their own range automatically",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "Workspaces.qml"
