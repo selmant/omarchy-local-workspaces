@@ -13,8 +13,9 @@ Every monitor receives ten workspaces based on its Hyprland monitor ID:
 The bar displays local numbers, shows occupied workspaces plus one next empty
 slot, and switches the corresponding workspace when clicked. When a gap is
 created, later workspaces on that monitor compact down. Closing the final
-window in the active workspace focuses the replacement workspace, or the
-nearest occupied workspace.
+window in the active workspace focuses a replacement only when a later
+workspace compacts into that slot; otherwise, it leaves the empty workspace
+active and ready for the next window.
 
 ## Install
 

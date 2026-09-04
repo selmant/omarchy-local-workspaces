@@ -48,23 +48,17 @@ local function focus_replacement_workspace()
   local active = hl.get_active_workspace()
   if monitor == nil or active == nil then return end
 
-  local first = workspace_base(monitor) + 1
-  local last = first + 9
+  local last = workspace_base(monitor) + 10
   if #hl.get_workspace_windows(tostring(active.id)) > 0 then return end
 
+  -- If no later workspace replaces this one, keep the now-empty workspace
+  -- active as the next available local slot.
   for id = active.id, last do
     if #hl.get_workspace_windows(tostring(id)) > 0 then
       hl.dispatch(hl.dsp.focus({ workspace = tostring(id) }))
       return
     end
   end
-  for id = active.id - 1, first, -1 do
-    if #hl.get_workspace_windows(tostring(id)) > 0 then
-      hl.dispatch(hl.dsp.focus({ workspace = tostring(id) }))
-      return
-    end
-  end
-  hl.dispatch(hl.dsp.focus({ workspace = tostring(first) }))
 end
 
 local function compact_all(focus_replacement)
