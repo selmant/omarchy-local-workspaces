@@ -4,22 +4,50 @@ set -euo pipefail
 action=${1:?usage: omarchy-local-workspace <focus|move|move-silent|next|previous> [1-10]}
 number=${2:-}
 
-monitor_id=$(hyprctl activeworkspace -j | jq -r '.monitorID')
+active_workspace=$(hyprctl activeworkspace -j)
+monitor_id=$(jq -r '.monitorID' <<<"$active_workspace")
 [[ "$monitor_id" =~ ^[0-9]+$ ]] || exit 2
 base=$((monitor_id * 10))
 
 if [[ "$action" == "next" || "$action" == "previous" ]]; then
-  current=$(hyprctl activeworkspace -j | jq -r '.id')
-  local_number=$((current - base))
+  current=$(jq -r '.id' <<<"$active_workspace")
+  # Match the bar: occupied native slots, one next empty slot, the active
+  # empty slot if different, then occupied/active guests in numeric order.
+  workspaces=$(hyprctl workspaces -j)
+  cycle=$(jq -r --argjson base "$base" --argjson monitor "$monitor_id" \
+    --argjson current "$current" '
+      [.[] | select(.id > $base and .id <= $base + 10 and .windows > 0)
+        | .id] as $occupied
+      | (($occupied | max) // $base) + 1 as $next
+      | ($occupied
+         + (if $next <= $base + 10 then [$next] else [] end)
+         + (if $current > $base and $current <= $base + 10 then [$current] else [] end)
+         | unique | sort) +
+      ([.[] | select(.id > 0 and .monitorID == $monitor)
+        | select(.id <= $base or .id > $base + 10)
+        | select(.windows > 0 or .id == $current) | .id] | unique | sort)
+      | .[]
+    ' <<<"$workspaces")
+  mapfile -t workspace_ids <<<"$cycle"
+  current_index=-1
+  for index in "${!workspace_ids[@]}"; do
+    if [[ "${workspace_ids[index]}" == "$current" ]]; then
+      current_index=$index
+      break
+    fi
+  done
+  count=${#workspace_ids[@]}
   if [[ "$action" == "next" ]]; then
-    number=$((local_number % 10 + 1))
+    index=$(((current_index + 1) % count))
   else
-    number=$(((local_number + 8) % 10 + 1))
+    if ((current_index < 0)); then current_index=0; fi
+    index=$(((current_index + count - 1) % count))
   fi
+  workspace=${workspace_ids[index]}
+else
+  [[ "$number" =~ ^([1-9]|10)$ ]] || exit 2
+  workspace=$((base + number))
 fi
-
-[[ "$number" =~ ^([1-9]|10)$ ]] || exit 2
-workspace=$((base + number))
 
 case "$action" in
   focus|next|previous) hyprctl dispatch "hl.dsp.focus({ workspace = \"$workspace\" })" ;;

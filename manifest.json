@@ -2,16 +2,16 @@
   "schemaVersion": 1,
   "id": "selmant.local-workspaces",
   "name": "Local Workspaces",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "selmant",
-  "description": "A small Omarchy plugin that gives every monitor its own compact workspace set: Super+1 through Super+0 shortcuts; ranges 1–10, 11–20, 21–30, etc.; occupied indicators plus one next empty slot; automatic gap compaction; nearest-workspace focus after closing the last window; automatic ranges for new monitors.",
+  "description": "Monitor-local workspaces with Super+1 through Super+0 shortcuts, whole-workspace compaction that preserves window layouts and focus, and indicators for occupied workspaces plus the next empty slot. Workspaces from disconnected or disabled monitors remain accessible on another screen. Super+Tab cycles through the visible workspaces, including migrated ones.",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "Workspaces.qml"
   },
   "barWidget": {
     "displayName": "Local Workspaces",
-    "description": "Per-monitor workspace indicators",
+    "description": "Local and migrated workspaces with accurate occupancy and active workspace indicators",
     "category": "Compositor",
     "defaultSection": "left",
     "allowMultiple": false
