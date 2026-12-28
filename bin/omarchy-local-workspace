@@ -5,9 +5,20 @@ action=${1:?usage: omarchy-local-workspace <focus|move|move-silent|next|previous
 number=${2:-}
 
 active_workspace=$(hyprctl activeworkspace -j)
-monitor_id=$(jq -r '.monitorID' <<<"$active_workspace")
+read -r monitor_id monitor_name < <(jq -r '[.monitorID, .monitor] | @tsv' <<<"$active_workspace")
 [[ "$monitor_id" =~ ^[0-9]+$ ]] || exit 2
-base=$((monitor_id * 10))
+# Omarchy keeps the same block for a display even when its session ID changes.
+block=$monitor_id
+mapping=${XDG_STATE_HOME:-"$HOME/.local/state"}/omarchy/monitors/workspaces
+if [[ -n "$monitor_name" && -r "$mapping" ]]; then
+  while IFS=$'\t' read -r saved connector identity; do
+    if [[ "$connector" == "$monitor_name" && -n "$identity" && "$saved" =~ ^[0-9]+$ ]]; then
+      block=$saved
+      break
+    fi
+  done < "$mapping"
+fi
+base=$((10#$block * 10))
 
 if [[ "$action" == "next" || "$action" == "previous" ]]; then
   current=$(jq -r '.id' <<<"$active_workspace")
@@ -16,11 +27,11 @@ if [[ "$action" == "next" || "$action" == "previous" ]]; then
   workspaces=$(hyprctl workspaces -j)
   cycle=$(jq -r --argjson base "$base" --argjson monitor "$monitor_id" \
     --argjson current "$current" '
-      [.[] | select(.id > $base and .id <= $base + 10 and .windows > 0)
-        | .id] as $occupied
-      | (($occupied | max) // $base) + 1 as $next
-      | ($occupied
-         + (if $next <= $base + 10 then [$next] else [] end)
+      [.[] | select(.id > $base and .id <= $base + 10)] as $local
+      | [$local[] | select(.monitorID == $monitor and .windows > 0) | .id] as $occupied
+      | [$local[] | select(.monitorID != $monitor) | .id] as $away
+      | ([range((($occupied | max) // $base) + 1; $base + 11)] - $away)[:1] as $next
+      | ($occupied + $next
          + (if $current > $base and $current <= $base + 10 then [$current] else [] end)
          | unique | sort) +
       ([.[] | select(.id > 0 and .monitorID == $monitor)

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fix compaction when a minimized window or another workspace without an ID exists.
+- Follow Omarchy's saved display assignments across monitor changes, reuse
+  workspace rules on reconnect, and skip mirrored displays.
+- Show active and visiting workspaces on their host display and keep keyboard
+  cycling in sync with the bar. Scroll over the bar buttons to switch workspaces.
+
 ## 1.1.0 — 2026-09-28
 
 ### Added

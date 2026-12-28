@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
@@ -11,7 +12,37 @@ BarWidget {
 
   readonly property var monitor: root.QsWindow.window && root.QsWindow.window.screen
     ? Hyprland.monitorFor(root.QsWindow.window.screen) : null
-  readonly property int workspaceBase: monitor !== null ? monitor.id * 10 : 0
+  property var blocks: ({})
+  readonly property int workspaceBase: baseForMonitor(monitor, blocks)
+  readonly property int activeId: monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : -1
+  readonly property var visibleIds: workspaceIds()
+  property real wheelAccumulator: 0
+
+  FileView {
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitors/workspaces"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.blocks = root.parseBlocks(text())
+    onLoadFailed: root.blocks = ({})
+  }
+
+  function parseBlocks(text) {
+    var result = {}
+    var lines = text.split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      var fields = lines[i].split("\t")
+      if (fields.length >= 3 && fields[1] && /^\d+$/.test(fields[0]))
+        result[fields[1]] = Number(fields[0])
+    }
+    return result
+  }
+
+  function baseForMonitor(output, mapping) {
+    if (!output) return 0
+    var block = mapping[output.name]
+    return (typeof block === "number" ? block : output.id) * 10
+  }
 
   function workspaceById(id) {
     var values = Hyprland.workspaces.values
@@ -29,24 +60,31 @@ BarWidget {
   }
 
   function workspaceIds() {
-    if (monitor === null) return []
+    if (!monitor) return []
 
     var highestOccupied = 0
     var ids = []
 
     for (var localId = 1; localId <= 10; localId++) {
       var workspace = workspaceById(workspaceBase + localId)
+      if (workspace && workspace.monitor && workspace.monitor.id !== monitor.id) continue
       if (workspaceOccupied(workspace)) {
         highestOccupied = localId
         ids.push(workspace.id)
-      } else if (workspace !== null && workspace.active) {
-        ids.push(workspace.id)
+      } else if (workspaceBase + localId === activeId) {
+        ids.push(activeId)
       }
     }
 
     var nextEmpty = workspaceBase + highestOccupied + 1
-    if (highestOccupied < 10 && ids.indexOf(nextEmpty) === -1)
-      ids.push(nextEmpty)
+    while (nextEmpty <= workspaceBase + 10) {
+      var slot = workspaceById(nextEmpty)
+      if (!slot || !slot.monitor || slot.monitor.id === monitor.id) {
+        if (ids.indexOf(nextEmpty) === -1) ids.push(nextEmpty)
+        break
+      }
+      nextEmpty++
+    }
     ids.sort(function(a, b) { return a - b })
 
     // Hyprland moves workspaces off disconnected/disabled outputs. Their IDs
@@ -56,8 +94,8 @@ BarWidget {
     for (var i = 0; i < values.length; i++) {
       var guest = values[i]
       if (guest.id > 0 && !isLocalWorkspace(guest.id)
-          && guest.monitor !== null && guest.monitor.id === monitor.id
-          && (workspaceOccupied(guest) || guest.active))
+          && guest.monitor && guest.monitor.id === monitor.id
+          && (workspaceOccupied(guest) || guest.id === activeId))
         guests.push(guest.id)
     }
     guests.sort(function(a, b) { return a - b })
@@ -74,9 +112,16 @@ BarWidget {
   }
 
   function focusWorkspace(id) {
-    Quickshell.execDetached([
-      "hyprctl", "dispatch", "hl.dsp.focus({ workspace = \"" + id + "\" })"
-    ])
+    Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + id + "\" })")
+  }
+
+  function scrollWorkspaces(delta) {
+    var wheel = Util.wheelSteps(wheelAccumulator, delta)
+    wheelAccumulator = wheel.remainder
+    var index = visibleIds.indexOf(activeId)
+    if (index < 0 || !wheel.steps) return
+    var target = index - wheel.steps
+    if (target >= 0 && target < visibleIds.length) focusWorkspace(visibleIds[target])
   }
 
   // Counts in lastIpcObject are snapshots. Refresh after changes to membership
@@ -86,9 +131,10 @@ BarWidget {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (["changeworkspaceid", "openwindow", "closewindow", "movewindow",
+      if (!event) return
+      if (["workspacev2", "focusedmon", "changeworkspaceid", "openwindow", "closewindow", "movewindow",
            "movewindowv2", "createworkspacev2", "destroyworkspacev2",
-           "moveworkspacev2", "monitoraddedv2", "monitorremoved",
+           "moveworkspacev2", "monitoraddedv2", "monitorremoved", "monitorremovedv2",
            "configreloaded"].indexOf(event.name) !== -1)
         workspaceRefresh.restart()
     }
@@ -100,7 +146,6 @@ BarWidget {
     onTriggered: {
       Hyprland.refreshWorkspaces()
       Hyprland.refreshMonitors()
-      Hyprland.refreshToplevels()
     }
   }
 
@@ -113,19 +158,19 @@ BarWidget {
     id: grid
     anchors.fill: parent
     anchors.rightMargin: root.trailingGap
-    columns: root.vertical ? 1 : Math.max(1, root.workspaceIds().length)
+    columns: root.vertical ? 1 : Math.max(1, root.visibleIds.length)
     columnSpacing: root.vertical ? 0 : Style.space(1)
     rowSpacing: root.vertical ? Style.space(2) : 0
 
     Repeater {
-      model: root.workspaceIds()
+      model: root.visibleIds
 
       WidgetButton {
         required property int modelData
 
         readonly property var workspace: root.workspaceById(modelData)
         readonly property bool occupied: root.workspaceOccupied(workspace)
-        readonly property bool shown: workspace !== null && workspace.active
+        readonly property bool shown: root.activeId === modelData
 
         bar: root.bar
         text: shown ? "\uDB85\uDCFB" : root.workspaceLabel(modelData)
@@ -136,6 +181,7 @@ BarWidget {
           : (root.isLocalWorkspace(modelData) ? Style.space(20) : -1)
         fixedHeight: root.barSize
         onPressed: function() { root.focusWorkspace(modelData) }
+        onWheelMoved: function(delta) { root.scrollWorkspaces(delta) }
       }
     }
   }
