@@ -1,7 +1,7 @@
 -- Run from the repository root: lua tests/compaction.lua
 -- Model workspace identity separately from its mutable ID. Any attempt to
 -- move individual windows fails because the mock exposes no window dispatcher.
-local function setup(occupied, active_id, focused_id)
+local function setup(occupied, active_id, focused_id, blocks)
   local state = { workspaces = {}, handlers = {}, timers = {}, changes = 0 }
   local monitor = { id = 0, name = "test" }
   local other = { id = 1, name = "other" }
@@ -22,6 +22,10 @@ local function setup(occupied, active_id, focused_id)
   end
   monitor.active_workspace = state.workspaces[active_id]
   other.active_workspace = state.workspaces[11]
+  o = blocks and { workspaces = { workspace_id = function(output, slot)
+    return blocks[output.name] * 10 + slot
+  end } }
+  state.rules = {}
   hl = {
     get_monitors = function() return { monitor, other } end,
     get_active_monitor = function() return state.focused end,
@@ -35,7 +39,11 @@ local function setup(occupied, active_id, focused_id)
       if type(workspace) ~= "table" then workspace = state.workspaces[tonumber(workspace)] end
       return workspace and workspace.windows or {}
     end,
-    workspace_rule = function() end,
+    workspace_rule = function(rule)
+      state.rules[tonumber(rule.workspace)] = rule
+      function rule:set_enabled(value) self.enabled = value end
+      return rule
+    end,
     on = function(event, callback) state.handlers[event] = callback end,
     timer = function(callback) state.timers[#state.timers + 1] = callback end,
     dsp = {
@@ -58,7 +66,7 @@ local function setup(occupied, active_id, focused_id)
     end,
   }
   dofile("hypr/local-workspaces.lua")
-  function state:emit(event) self.handlers[event]() end
+  function state:emit(event, ...) self.handlers[event](...) end
   function state:flush()
     local timers = self.timers
     self.timers = {}
@@ -138,5 +146,38 @@ state.workspaces[1].monitor = state.other
 state:emit("window.destroy")
 state:flush()
 assert(state.changes == 0, "Compaction touched a workspace on another monitor")
+
+-- Hyprland 0.57 omits IDs for minimized windows, scratchpads and named workspaces.
+state = setup({1, 4, 12}, 4)
+local special = { name = "special:minimized", special = true, monitor = state.monitor, windows = { {} } }
+state.workspaces.minimized = special
+state.workspaces.named = { name = "project", monitor = state.other, windows = { {} } }
+state:emit("window.move_to_workspace")
+state:flush()
+assert(state.monitor.active_workspace.id == 2 and #state.workspaces[11].windows == 1)
+assert(state.workspaces.minimized == special and special.id == nil and #special.windows == 1)
+
+-- A reconnected screen can have a different session ID from its saved block.
+local blocks = { test = 1, other = 0 }
+state = setup({3, 14}, 3, 0, blocks)
+assert(state.rules[11].monitor == "test" and state.rules[1].monitor == "other")
+for id, workspace in pairs(state.workspaces) do
+  workspace.monitor = id <= 10 and state.other or state.monitor
+end
+state.monitor.active_workspace = state.workspaces[14]
+state.other.active_workspace = state.workspaces[3]
+state:emit("window.destroy")
+state:flush()
+assert(state.monitor.active_workspace.id == 11 and state.other.active_workspace.id == 1)
+local previous = state.rules[11]
+state:emit("monitor.removed", state.monitor)
+assert(previous.enabled == false)
+state:emit("monitor.added", state.monitor)
+assert(previous.enabled and state.rules[11] == previous, "Disconnected display leaked rules")
+state:emit("monitor.removed", state.monitor)
+blocks.test = 3
+state:emit("monitor.added", state.monitor)
+assert(state.rules[31].monitor == "test" and state.rules[31].default)
+state:emit("monitor.added", { name = "mirror", is_mirror = true })
 
 print("Compaction: 1024 occupancy patterns and focus, burst, guest, rollback regressions passed")

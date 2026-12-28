@@ -1,26 +1,50 @@
--- Ten compact local workspaces per monitor: 1–10, 11–20, 21–30, etc.
--- The range is calculated from Hyprland's monitor ID, so displays connected
--- later receive their own group automatically.
-local function workspace_base(monitor)
-  return monitor.id * 10
+-- Use Omarchy's saved block for the physical display when available. Session
+-- IDs can be reassigned after a hotplug, even on the same connector.
+local groups = {}
+local rules = {}
+
+local function remove_workspace_group(monitor)
+  local group = monitor and groups[monitor.name]
+  if not group then return end
+  groups[monitor.name] = nil
+  for _, rule in ipairs(group.rules) do rule:set_enabled(false) end
 end
 
 local function assign_workspace_group(monitor)
-  local base = workspace_base(monitor)
-  for offset = 1, 10 do
-    hl.workspace_rule({
-      workspace = tostring(base + offset),
-      monitor = monitor.name,
-      default = offset == 1,
-      persistent = true,
-    })
+  if not monitor or monitor.is_mirror then return end
+  local manager = o and o.workspaces
+  local base = manager and manager.workspace_id
+    and manager.workspace_id(monitor, 1) - 1 or monitor.id * 10
+  local name = monitor.name
+  if groups[name] and groups[name].base == base then return end
+  remove_workspace_group(monitor)
+
+  -- Reuse rule handles across reconnects instead of accumulating ten more
+  -- rules each time the display wakes up.
+  rules[name] = rules[name] or {}
+  local group = rules[name][base]
+  if group then
+    for _, rule in ipairs(group.rules) do rule:set_enabled(true) end
+  else
+    group = { base = base, rules = {} }
+    for offset = 1, 10 do
+      group.rules[offset] = hl.workspace_rule({
+        workspace = tostring(base + offset),
+        monitor = name,
+        default = offset == 1,
+        persistent = true,
+      })
+    end
+    rules[name][base] = group
   end
+  groups[name] = group
 end
 
 for _, monitor in ipairs(hl.get_monitors()) do
   assign_workspace_group(monitor)
 end
 hl.on("monitor.added", assign_workspace_group)
+hl.on("monitor.removed", remove_workspace_group)
 
 local compacting = false
 local pending = false
@@ -35,17 +59,20 @@ end
 
 local function temporary_id()
   local id = 1
-  for _, monitor in ipairs(hl.get_monitors()) do
-    id = math.max(id, workspace_base(monitor) + 11)
+  for _, group in pairs(groups) do
+    id = math.max(id, group.base + 11)
   end
   for _, workspace in ipairs(hl.get_workspaces()) do
-    id = math.max(id, workspace.id + 1)
+    -- Named and special workspaces have no numeric ID on Hyprland 0.57.
+    if workspace.id then id = math.max(id, workspace.id + 1) end
   end
   return id
 end
 
 local function compact_group(monitor, focus_replacement)
-  local base = workspace_base(monitor)
+  local group = groups[monitor.name]
+  if not group or monitor.is_mirror then return end
+  local base = group.base
   local active = monitor.active_workspace
   local active_id = active and active.id
   local replace_empty = focus_replacement and active_id

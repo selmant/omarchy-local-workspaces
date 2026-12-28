@@ -4,9 +4,12 @@ Niri-style, monitor-local workspaces for Hyprland and Omarchy, with compaction
 that preserves window layouts and keeps workspaces accessible when a monitor
 is disconnected or disabled.
 
-Every monitor receives ten workspaces based on its Hyprland monitor ID:
+Every monitor receives ten workspaces. The plugin uses Omarchy's saved
+block for each physical display, so reconnecting screens in a different
+order keeps the same shortcuts. On older installations without saved
+blocks, it uses Hyprland's monitor ID.
 
-| Monitor ID | Workspace range | Local shortcuts |
+| Block | Workspace range | Local shortcuts |
 | --- | --- | --- |
 | 0 | 1–10 | Super+1 through Super+0 |
 | 1 | 11–20 | Super+1 through Super+0 |
@@ -23,6 +26,7 @@ workspace compacts into that slot; otherwise, it leaves the empty workspace
 active and ready for the next window.
 
 Super+Tab and Super+Shift+Tab follow the visible buttons, skipping unused gaps.
+Scroll over the buttons to move through them without wrapping at either end.
 Window close/move events arriving together share one compaction pass.
 
 When a monitor is disconnected or disabled, Hyprland moves its workspaces
@@ -100,8 +104,10 @@ configuration as `*.bak.local-workspaces`.
 - Requires Hyprland's Lua `hl.dsp.workspace.change_id` API (available in 0.56).
 - Runtime dependencies: Omarchy with its Quickshell bar, Hyprland and `hyprctl`,
   Bash, and `jq`.
-- Monitor IDs are assigned by Hyprland for the current session. Adding a new
-  monitor creates its next ten-workspace range automatically.
+- The bar and shortcuts read the display assignments Omarchy writes to
+  `$XDG_STATE_HOME/omarchy/monitors/workspaces` (normally under `~/.local/state`).
+- Named and special workspaces such as the scratchpad and minimized windows
+  are left out of numbering and compaction.
 - The plugin changes no files under `/usr/share/omarchy`.
 - This is intentionally a shell plugin plus a small Hyprland integration:
   Omarchy plugins control the bar, while Hyprland owns workspace dispatch and
